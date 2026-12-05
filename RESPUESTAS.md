@@ -1,131 +1,174 @@
-# Evaluación de Backend: API REST con Spring Boot
-## TCC: Sistema de gestión de novedades logísticas
+# Sistema de gestión de novedades logísticas – TCC
 
-**Estudiante:** Santiago Padilla Valencia
+**Evaluación de Backend: diseño de una API REST con Spring Boot**
 
----
+| | |
+|---|---|
+| **Autor** | Santiago Padilla Valencia |
+| **Docente** | Juan José Gallego Mesa |
+| **Tecnología** | Java 17, Spring Boot 3, Spring Data JPA |
+| **Fecha** | Diciembre de 2026 |
 
-## Pregunta 1. Comprensión del problema (0.5)
+## Contenido
 
-### 1. ¿Qué problema busca solucionar la empresa?
-Hoy los transportadores reportan las novedades de entrega (destinatario ausente, dirección incorrecta, paquete averiado, retrasos, acceso difícil, entrega rechazada) por **llamadas y WhatsApp**. Eso causa tres problemas:
-
-- **Información dispersa:** cada reporte queda en un chat o en una llamada, no en un solo lugar.
-- **No hay seguimiento:** no se sabe qué novedad está pendiente, cuál se está revisando y cuál ya se resolvió.
-- **Malas decisiones:** sin datos organizados, operaciones no puede saber, por ejemplo, en qué municipio hay más direcciones incorrectas.
-
-La empresa necesita **centralizar** las novedades, **seguir su estado** y tener datos confiables para decidir.
-
-### 2. ¿Qué es una API REST?
-Una **API** (interfaz de programación de aplicaciones) es un conjunto de reglas para que dos sistemas se comuniquen. Una API **REST** organiza esa comunicación sobre el protocolo **HTTP** así:
-
-- Cada cosa que el sistema maneja es un **recurso** con su propia dirección (URL), por ejemplo `/api/novedades`.
-- Las acciones sobre el recurso se expresan con los **métodos HTTP**: `GET` (consultar), `POST` (crear), `PUT`/`PATCH` (actualizar) y `DELETE` (eliminar).
-- Los datos viajan en un formato estándar, normalmente **JSON**.
-- El servidor contesta con **códigos de estado** que dicen qué pasó: `200 OK`, `201 Created`, `404 Not Found`, `400 Bad Request`, etc.
-- Es **sin estado** (*stateless*): cada petición trae toda la información necesaria, y el servidor no recuerda peticiones anteriores.
-
-### 3. ¿Por qué una API REST es una buena alternativa?
-- **Centraliza:** todos los reportes llegan a un único servicio y a una única base de datos, en lugar de chats sueltos.
-- **Sirve a muchos clientes a la vez:** la misma API la pueden usar la app del transportador, el panel web de operaciones y otros sistemas. La lógica se escribe una sola vez.
-- **Es estándar:** HTTP y JSON los entiende cualquier lenguaje o plataforma, así que es fácil de integrar y de mantener.
-- **Aplica las reglas de negocio de forma automática:** que la guía sea obligatoria, que toda novedad empiece en "Pendiente", etc. Ya no depende de que alguien lo recuerde.
-- **Escala:** si crece el número de transportadores, se puede escalar el servidor sin cambiar los clientes.
-- **Deja trazabilidad:** cada novedad queda guardada con su fecha y su estado, y se puede consultar y medir.
-
-### 4. ¿Qué aplicaciones o sistemas podrían consumir esta API?
-- **App móvil del transportador:** para registrar la novedad en el momento en que ocurre.
-- **Panel web del equipo de operaciones:** para consultar, filtrar por estado y actualizar el estado.
-- **Servicio al cliente / chatbot de WhatsApp:** para que el destinatario consulte qué pasó con su envío.
-- **Sistemas internos de TCC:** el sistema de rastreo de guías o el de facturación.
-- **Herramientas de reportes y BI** (Power BI, por ejemplo): indicadores por municipio, tipo de novedad o tiempo de solución.
+1. [Comprensión del problema](#1-comprensión-del-problema)
+2. [Arquitectura por capas](#2-arquitectura-por-capas)
+3. [Modelado de la información](#3-modelado-de-la-información)
+4. [Diseño de endpoints](#4-diseño-de-endpoints)
+5. [Lógica de negocio y manejo de errores](#5-lógica-de-negocio-y-manejo-de-errores)
+6. [Trazabilidad con el enunciado](#6-trazabilidad-con-el-enunciado)
+7. [Anexo: código de la solución](#7-anexo-código-de-la-solución)
 
 ---
 
-## Pregunta 2. Arquitectura por capas (1.0)
+## 1. Comprensión del problema
 
-### Diagrama
+### 1.1 Problema que busca solucionar la empresa
+
+Los transportadores de TCC reportan las novedades de entrega por llamadas telefónicas y mensajes de WhatsApp. Esta forma de trabajo tiene tres consecuencias para la operación:
+
+| Situación actual | Consecuencia |
+|---|---|
+| Los reportes quedan repartidos en chats y llamadas | No existe una fuente única de información |
+| Las novedades no tienen un estado registrado | No se sabe cuáles están pendientes, en revisión o solucionadas |
+| Los datos no están estructurados | Operaciones no puede medir causas, municipios críticos ni tiempos de solución |
+
+La empresa necesita centralizar las novedades, hacer seguimiento a su estado y contar con datos confiables para tomar decisiones.
+
+### 1.2 Qué es una API REST
+
+Una API es un contrato que permite que dos sistemas se comuniquen sin conocer cómo está construido el otro. Una API REST define ese contrato sobre el protocolo HTTP, con estos principios:
+
+- **Recursos:** cada elemento del negocio se identifica con una URL, por ejemplo `/api/novedades`.
+- **Métodos HTTP:** la acción se expresa con `GET`, `POST`, `PUT`, `PATCH` o `DELETE`.
+- **Representación estándar:** los datos se intercambian normalmente en formato JSON.
+- **Códigos de estado:** la respuesta indica el resultado, por ejemplo `201 Created` o `404 Not Found`.
+- **Sin estado:** cada petición contiene toda la información necesaria para procesarla.
+
+### 1.3 Por qué es adecuada para esta necesidad
+
+- **Centraliza la información.** Todos los reportes llegan a un mismo servicio y a una misma base de datos.
+- **Atiende varios clientes con una sola lógica.** La aplicación del transportador y el panel de operaciones usan la misma API.
+- **Garantiza las reglas de negocio.** El sistema valida la guía, la descripción y los estados, sin depender de la memoria de las personas.
+- **Facilita la integración.** HTTP y JSON son compatibles con prácticamente cualquier lenguaje o plataforma.
+- **Permite crecer.** Al no guardar estado entre peticiones, se pueden agregar servidores sin modificar los clientes.
+
+### 1.4 Sistemas que podrían consumirla
+
+| Consumidor | Uso |
+|---|---|
+| Aplicación móvil del transportador | Registrar la novedad en el lugar de la entrega |
+| Panel web de operaciones | Consultar, filtrar y actualizar el estado de las novedades |
+| Servicio al cliente o chatbot | Informar al destinatario qué ocurrió con su envío |
+| Sistema de rastreo de guías | Mostrar las novedades asociadas a un envío |
+| Herramienta de analítica | Generar indicadores por municipio, estado y periodo |
+
+---
+
+## 2. Arquitectura por capas
+
+### 2.1 Diagrama de la solución
 
 ```mermaid
 flowchart TB
-    subgraph CLIENTES["Clientes"]
-        A1["App móvil del transportador"]
-        A2["Panel web de operaciones"]
-        A3["Otros sistemas de TCC"]
+    subgraph CLI["Clientes"]
+        direction LR
+        A1["App móvil<br/>transportador"]
+        A2["Panel web<br/>operaciones"]
+        A3["Otros sistemas<br/>de TCC"]
     end
-    subgraph API["API REST con Spring Boot"]
-        C["CONTROLADOR<br/>NovedadController<br/>Recibe la petición, valida el formato y responde"]
-        S["SERVICIO<br/>NovedadService<br/>Aplica las reglas de negocio"]
-        R["REPOSITORIO<br/>NovedadRepository<br/>Guarda y consulta los datos"]
-        E["MANEJADOR DE ERRORES<br/>ManejadorErrores<br/>Convierte excepciones en 400, 404 y 409"]
-    end
-    DB[("BASE DE DATOS<br/>tabla novedades")]
 
-    CLIENTES <-->|"HTTP + JSON"| C
+    subgraph API["API REST · Spring Boot"]
+        C["<b>Controlador</b><br/>NovedadController"]
+        S["<b>Servicio</b><br/>NovedadService"]
+        R["<b>Repositorio</b><br/>NovedadRepository"]
+        E["<b>Manejador de errores</b><br/>ManejadorErrores"]
+    end
+
+    DB[("<b>Base de datos</b><br/>tabla novedades")]
+
+    CLI <-->|"HTTP / JSON"| C
     C <-->|"DTO / entidad"| S
-    S <-->|"entidad Novedad"| R
+    S <-->|"entidad"| R
     R <-->|"SQL generado por JPA"| DB
     C -.->|"datos inválidos"| E
-    S -.->|"regla incumplida o no existe"| E
-    E -.->|"error en JSON"| CLIENTES
+    S -.->|"excepción de negocio"| E
+    E -.->|"error en JSON"| CLI
+
+    classDef cliente fill:#e8eef7,stroke:#34558b,color:#1b2a41
+    classDef capa fill:#34558b,stroke:#1b2a41,color:#ffffff
+    classDef error fill:#fbe9e7,stroke:#b23b2e,color:#5c1a12
+    classDef datos fill:#e6f2ec,stroke:#2f6b4f,color:#173627
+    class A1,A2,A3 cliente
+    class C,S,R capa
+    class E error
+    class DB datos
+    style CLI fill:#f7f9fc,stroke:#b8c4d6,color:#1b2a41
+    style API fill:#f7f9fc,stroke:#b8c4d6,color:#1b2a41
 ```
 
-**Regla de dependencia:** cada capa solo habla con la que tiene inmediatamente debajo. El controlador **nunca** usa el repositorio directamente, y la base de datos solo se toca a través del repositorio.
+Las líneas continuas muestran el recorrido normal de una solicitud y su respuesta. Las punteadas, el recorrido cuando ocurre un error.
 
-### Responsabilidad de cada componente
+### 2.2 Responsabilidad de cada componente
 
-| Componente | Responsabilidad | En esta solución |
+| Componente | Responsabilidad | Propósito en la solución de TCC |
 |---|---|---|
-| **Cliente** | Envía las peticiones y muestra los resultados | La app del transportador registra la novedad; el panel de operaciones la consulta y cambia su estado |
-| **Controlador** (`NovedadController`) | Exponer los endpoints, recibir y validar el formato de los datos, devolver el código HTTP correcto | `POST /api/novedades` recibe el JSON, valida que traiga guía y descripción y responde `201` |
-| **DTO** (`NovedadRequest`, `CambioEstadoRequest`) | Definir qué datos acepta la API, separados de la entidad | El cliente no puede fijar el `id`, la fecha ni el estado inicial |
-| **Servicio** (`NovedadService`) | Aplicar las **reglas de negocio** de TCC | Crea la novedad sin aceptar un estado inicial del cliente; impide borrar las solucionadas; lanza un error si la novedad no existe |
-| **Repositorio** (`NovedadRepository`) | Guardar y consultar los datos | `save`, `findById`, `findAll`, `findByEstado`, `delete` |
-| **Modelo / Entidad** (`Novedad`, `EstadoNovedad`) | Representar la información y su mapeo a la tabla | Una fila de la tabla `novedades` |
-| **Manejador de errores** (`@RestControllerAdvice`) | Convertir las excepciones en respuestas HTTP claras | `NovedadNoEncontrada` → `404`; regla violada → `409`; datos inválidos → `400` |
-| **Base de datos** | Persistir la información de forma permanente | Tabla `novedades` |
+| **Controlador** | Recibir la petición HTTP, validar el formato de los datos y construir la respuesta | Es la puerta de entrada de los transportadores y de operaciones |
+| **DTO** | Definir qué datos acepta la API, separados de la entidad | Evita que el cliente fije el identificador, la fecha o el estado inicial |
+| **Servicio** | Aplicar las reglas de negocio | Impide eliminar novedades solucionadas y actualizar las que no existen |
+| **Repositorio** | Guardar y consultar los datos | Evita escribir SQL manualmente y aísla el acceso a la base de datos |
+| **Entidad y enum** | Representar la información y su correspondencia con la tabla | Define qué es una novedad y cuáles son sus tres estados |
+| **Manejador de errores** | Convertir las excepciones en respuestas HTTP uniformes | Entrega mensajes claros al transportador y a operaciones |
+| **Base de datos** | Conservar la información de forma permanente | Es la fuente única de novedades |
 
-### Flujo de una solicitud: un transportador registra una novedad
-1. **Cliente:** el transportador llena el formulario en la app y la app envía
-   `POST /api/novedades` con un JSON (guía, transportador, municipio, descripción).
-2. **Controlador:** Spring convierte el JSON en un `NovedadRequest`. `@Valid` revisa que la guía y la descripción no estén vacías; si falta alguna, responde de inmediato **400** y la petición no sigue.
-3. **Servicio:** construye la entidad `Novedad` con los datos recibidos. No copia el estado que mande el cliente, porque toda novedad nueva debe empezar en `PENDIENTE`.
-4. **Repositorio:** `repositorio.save(novedad)`. Al guardar, JPA/Hibernate genera el `id`, el método `@PrePersist` de la entidad asigna la **fecha actual** y el estado **`PENDIENTE`**, y se arma el `INSERT INTO novedades ...`.
-5. **Base de datos:** guarda la fila de forma permanente.
-6. **Respuesta de vuelta:** el repositorio devuelve la entidad guardada (ya con `id`), el servicio se la pasa al controlador y el controlador responde **`201 Created`** con el JSON de la novedad creada.
-7. **Cliente:** la app muestra "Novedad registrada" y el número de la novedad. Desde ese momento operaciones ya la ve como **Pendiente** en su panel.
+### 2.3 Relación entre los componentes
+
+Cada capa se comunica únicamente con la capa contigua. El controlador depende del servicio, el servicio depende del repositorio y solo el repositorio accede a la base de datos. Las dependencias se reciben por constructor, lo que facilita probar cada capa por separado y cambiar una sin afectar a las demás.
+
+### 2.4 Flujo al registrar una novedad
 
 ```mermaid
 sequenceDiagram
-    actor T as Transportador (app)
+    autonumber
+    actor T as Transportador
     participant C as Controlador
     participant S as Servicio
     participant R as Repositorio
     participant B as Base de datos
+
     T->>C: POST /api/novedades (JSON)
-    alt Falta la guía o la descripción
+    C->>C: Validar el formato de los datos
+    alt Datos incompletos o inválidos
         C-->>T: 400 Bad Request
-    else Datos completos
+    else Datos válidos
         C->>S: registrar(datos)
         S->>R: save(novedad)
         Note over R: Se asignan id, fecha y estado PENDIENTE
         R->>B: INSERT INTO novedades
-        B-->>R: fila guardada
-        R-->>S: novedad guardada
-        S-->>C: novedad guardada
+        B-->>R: Fila guardada
+        R-->>S: Novedad guardada
+        S-->>C: Novedad guardada
         C-->>T: 201 Created (JSON)
     end
 ```
 
+1. El transportador diligencia el formulario y la aplicación envía la petición con la guía, el transportador, el municipio y la descripción.
+2. El controlador convierte el JSON en un `NovedadRequest` y `@Valid` comprueba los campos obligatorios. Si falta alguno, responde `400` y la solicitud no avanza.
+3. El servicio construye la entidad `Novedad`. No copia ningún estado enviado por el cliente, porque toda novedad nueva debe iniciar como pendiente.
+4. El repositorio guarda la entidad. En ese momento JPA genera el identificador y el método `@PrePersist` asigna la fecha actual y el estado `PENDIENTE`.
+5. La base de datos almacena el registro y la novedad guardada regresa por las mismas capas.
+6. El controlador responde `201 Created` y la novedad queda disponible para el equipo de operaciones.
+
 ---
 
-## Pregunta 3. Modelado de la información (1.0)
+## 3. Modelado de la información
 
-### Enum de estados
+### 3.1 Estados permitidos
+
 ```java
 package co.tcc.novedades.model;
 
-/** Únicos estados permitidos por la empresa. */
+/** Estados definidos por la empresa para una novedad. */
 public enum EstadoNovedad {
     PENDIENTE,
     EN_REVISION,
@@ -133,7 +176,8 @@ public enum EstadoNovedad {
 }
 ```
 
-### Entidad Novedad
+### 3.2 Entidad `Novedad`
+
 ```java
 package co.tcc.novedades.model;
 
@@ -141,6 +185,7 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+/** Novedad presentada durante la entrega de un envío. */
 @Entity
 @Table(name = "novedades")
 public class Novedad {
@@ -168,83 +213,296 @@ public class Novedad {
     @Column(nullable = false, length = 20)
     private EstadoNovedad estado;
 
-    /** Antes de guardar por primera vez: fecha actual y estado inicial PENDIENTE. */
+    /** Constructor requerido por JPA. */
+    public Novedad() {
+    }
+
+    /** Valores que asigna el sistema al guardar por primera vez. */
     @PrePersist
     void alCrear() {
         this.fechaRegistro = LocalDateTime.now();
         this.estado = EstadoNovedad.PENDIENTE;
     }
 
-    public Novedad() {
+    public UUID getId() {
+        return id;
     }
 
-    // Getters y setters (encapsulamiento)
-    public UUID getId() { return id; }
+    public String getNumeroGuia() {
+        return numeroGuia;
+    }
 
-    public String getNumeroGuia() { return numeroGuia; }
-    public void setNumeroGuia(String numeroGuia) { this.numeroGuia = numeroGuia; }
+    public void setNumeroGuia(String numeroGuia) {
+        this.numeroGuia = numeroGuia;
+    }
 
-    public String getNombreTransportador() { return nombreTransportador; }
-    public void setNombreTransportador(String nombreTransportador) { this.nombreTransportador = nombreTransportador; }
+    public String getNombreTransportador() {
+        return nombreTransportador;
+    }
 
-    public String getMunicipio() { return municipio; }
-    public void setMunicipio(String municipio) { this.municipio = municipio; }
+    public void setNombreTransportador(String nombreTransportador) {
+        this.nombreTransportador = nombreTransportador;
+    }
 
-    public String getDescripcion() { return descripcion; }
-    public void setDescripcion(String descripcion) { this.descripcion = descripcion; }
+    public String getMunicipio() {
+        return municipio;
+    }
 
-    public LocalDateTime getFechaRegistro() { return fechaRegistro; }
+    public void setMunicipio(String municipio) {
+        this.municipio = municipio;
+    }
 
-    public EstadoNovedad getEstado() { return estado; }
-    public void setEstado(EstadoNovedad estado) { this.estado = estado; }
+    public String getDescripcion() {
+        return descripcion;
+    }
+
+    public void setDescripcion(String descripcion) {
+        this.descripcion = descripcion;
+    }
+
+    public LocalDateTime getFechaRegistro() {
+        return fechaRegistro;
+    }
+
+    public EstadoNovedad getEstado() {
+        return estado;
+    }
+
+    public void setEstado(EstadoNovedad estado) {
+        this.estado = estado;
+    }
 }
 ```
 
-### Justificación de los tipos de datos y decisiones
+### 3.3 Justificación de los tipos de datos
 
-| Atributo | Tipo | Por qué |
+| Atributo | Tipo | Justificación |
 |---|---|---|
-| `id` | `UUID` | Es único a nivel global y JPA/Hibernate lo genera automáticamente. Además no deja adivinar cuántas novedades hay, como sí pasaría con 1, 2, 3… (`Long` con autoincremento también sería válido) |
-| `numeroGuia` | `String` | Aunque parezca un número, **no se hacen cálculos con él**: puede tener ceros a la izquierda, letras o guiones, y es largo. Con un número se perderían los ceros |
+| `id` | `UUID` | Es único, se genera automáticamente y no revela cuántas novedades existen. Un `Long` autoincremental también sería válido |
+| `numeroGuia` | `String` | Es un código, no una cantidad: no se opera con él y puede tener ceros a la izquierda o letras |
 | `nombreTransportador` | `String` | Es texto libre |
-| `municipio` | `String` | Texto (Medellín, Envigado, Itagüí…). Más adelante podría pasar a una tabla o a un enum de municipios del Valle de Aburrá |
-| `descripcion` | `String` con `length = 1000` | Necesita más espacio que los 255 caracteres por defecto para explicar la novedad |
-| `fechaRegistro` | `LocalDateTime` | Guarda fecha **y hora**, lo cual sirve para medir los tiempos de solución. Lo asigna el sistema (`@PrePersist`) y no se puede modificar (`updatable = false`) |
-| `estado` | `enum EstadoNovedad` | **Solo permite los 3 estados definidos**: no se puede guardar "Cancelada". Con `@Enumerated(EnumType.STRING)` se guarda el texto ("PENDIENTE") y no la posición (0, 1, 2), así reordenar el enum no daña los datos |
+| `municipio` | `String` | Es texto. Si se requiere controlar los valores, puede evolucionar a una tabla de municipios |
+| `descripcion` | `String` (1000) | Los 255 caracteres que JPA asigna por defecto pueden ser insuficientes para explicar lo ocurrido |
+| `fechaRegistro` | `LocalDateTime` | Conserva fecha y hora, necesarias para ordenar las novedades y medir tiempos |
+| `estado` | `EstadoNovedad` | Restringe el valor a los tres estados definidos por la empresa |
 
-- **Encapsulamiento:** todos los atributos son `private` y solo se accede por getters y setters. A `id` y `fechaRegistro` a propósito **no** se les puso setter, para que nadie los cambie.
-- **Anotaciones de persistencia:** `@Entity` y `@Table` (la clase es una tabla), `@Id` y `@GeneratedValue` (identificador generado), `@Column` (restricciones de cada columna), `@Enumerated` (cómo se guarda el enum) y `@PrePersist` (valores iniciales automáticos).
+### 3.4 Decisiones de diseño
+
+- **Encapsulamiento.** Los atributos son privados. `id` y `fechaRegistro` no tienen método `set` porque solo los asigna el sistema.
+- **Estado guardado como texto.** `EnumType.STRING` almacena el nombre del estado y no su posición. Así, reordenar el enum no altera los datos existentes.
+- **Valores iniciales en la entidad.** `@PrePersist` garantiza la fecha y el estado pendiente en cualquier registro nuevo, sin importar desde dónde se cree.
+- **Restricciones en la base de datos.** `nullable = false` actúa como última barrera si una validación anterior fallara.
 
 ---
 
-## Pregunta 4. Diseño de endpoints (1.5)
+## 4. Diseño de endpoints
+
+### 4.1 Tabla de endpoints
 
 | Operación | Método HTTP | Endpoint | Código HTTP exitoso |
 |---|---|---|---|
-| Registrar una novedad | `POST` | `/api/novedades` | **201 Created** |
-| Consultar todas las novedades | `GET` | `/api/novedades` | **200 OK** |
-| Consultar una novedad por identificador | `GET` | `/api/novedades/{id}` | **200 OK** |
-| Consultar novedades por estado | `GET` | `/api/novedades?estado=PENDIENTE` | **200 OK** |
-| Actualizar el estado de una novedad | `PATCH` | `/api/novedades/{id}/estado` | **200 OK** |
-| Eliminar una novedad | `DELETE` | `/api/novedades/{id}` | **204 No Content** |
+| Registrar una novedad | `POST` | `/api/novedades` | `201 Created` |
+| Consultar todas las novedades | `GET` | `/api/novedades` | `200 OK` |
+| Consultar una novedad por identificador | `GET` | `/api/novedades/{id}` | `200 OK` |
+| Consultar novedades por estado | `GET` | `/api/novedades?estado=PENDIENTE` | `200 OK` |
+| Actualizar el estado de una novedad | `PATCH` | `/api/novedades/{id}/estado` | `200 OK` |
+| Eliminar una novedad | `DELETE` | `/api/novedades/{id}` | `204 No Content` |
 
-**Por qué estas decisiones:**
-- Las URL usan el **sustantivo en plural** (`novedades`), no verbos: la acción la dice el método HTTP.
-- Para filtrar por estado se usa un **parámetro de consulta** (`?estado=`), porque es un filtro sobre la misma lista y no un recurso distinto.
-- Para cambiar el estado se usa **`PATCH`**, porque solo se modifica un campo y no la novedad completa. `PUT` reemplazaría todo el recurso.
-- `DELETE` responde **204** porque no hay nada que devolver.
-- Errores posibles: `400` (datos inválidos), `404` (no existe) y `409` (viola una regla de negocio, como borrar una solucionada).
+**Criterios de diseño**
 
-### 1. Anotaciones de Spring Boot
-- `@RestController`: la clase expone endpoints REST y lo que devuelve se convierte en JSON.
-- `@RequestMapping("/api/novedades")`: ruta base del controlador.
-- `@GetMapping`, `@PostMapping`, `@PatchMapping`, `@DeleteMapping`: el método HTTP de cada endpoint.
-- `@PathVariable`: toma el `{id}` de la URL.
-- `@RequestParam(required = false)`: toma el `?estado=` opcional.
-- `@RequestBody`: convierte el JSON del cuerpo en un objeto Java.
-- `@Valid`, junto con `@NotBlank` y `@NotNull` en el DTO: valida los datos de entrada.
-- `ResponseEntity`: permite controlar el código HTTP (`ResponseEntity.status(HttpStatus.CREATED)`).
-- En las otras capas: `@Service`, la interfaz `JpaRepository`, `@RestControllerAdvice` y `@ExceptionHandler`.
+- Las rutas usan el sustantivo en plural. La acción la expresa el método HTTP.
+- El estado se consulta con un parámetro porque es un filtro sobre la misma colección, no un recurso diferente.
+- Se usa `PATCH` porque solo cambia un campo. `PUT` implicaría reemplazar la novedad completa.
+- La eliminación responde `204` porque no hay contenido que devolver.
+
+### 4.2 Anotaciones de Spring Boot
+
+| Anotación | Función |
+|---|---|
+| `@RestController` | Declara la clase que expone los endpoints y convierte las respuestas a JSON |
+| `@RequestMapping` | Define la ruta base `/api/novedades` |
+| `@PostMapping`, `@GetMapping`, `@PatchMapping`, `@DeleteMapping` | Asocian cada método Java con un método HTTP |
+| `@RequestBody` | Convierte el JSON recibido en un objeto Java |
+| `@PathVariable` | Obtiene el identificador desde la ruta |
+| `@RequestParam` | Obtiene el filtro opcional `estado` |
+| `@Valid` | Activa las validaciones declaradas en el DTO |
+
+La implementación del controlador se encuentra en el [anexo](#7-anexo-código-de-la-solución).
+
+### 4.3 Información que envía el cliente
+
+| Campo | Obligatorio | Origen |
+|---|---|---|
+| `numeroGuia` | Sí, por regla de negocio | Cliente |
+| `descripcion` | Sí, por regla de negocio | Cliente |
+| `nombreTransportador` | Sí, por ser un dato mínimo de la novedad | Cliente |
+| `municipio` | Sí, por ser un dato mínimo de la novedad | Cliente |
+| `id`, `fechaRegistro`, `estado` | No se solicitan | Sistema |
+
+### 4.4 Ejemplo de solicitud y respuesta
+
+**Solicitud:** `POST /api/novedades`
+
+```json
+{
+  "numeroGuia": "0091234567",
+  "nombreTransportador": "Carlos Restrepo",
+  "municipio": "Envigado",
+  "descripcion": "Destinatario ausente. Se realizaron dos intentos de entrega sin respuesta."
+}
+```
+
+**Respuesta:** `201 Created`
+
+```json
+{
+  "id": "6f1c2a9e-3b7d-4c5a-9e2f-1a8b7c6d5e40",
+  "numeroGuia": "0091234567",
+  "nombreTransportador": "Carlos Restrepo",
+  "municipio": "Envigado",
+  "descripcion": "Destinatario ausente. Se realizaron dos intentos de entrega sin respuesta.",
+  "fechaRegistro": "2026-12-01T10:42:15",
+  "estado": "PENDIENTE"
+}
+```
+
+---
+
+## 5. Lógica de negocio y manejo de errores
+
+### 5.1 Criterio general
+
+- **Validaciones de formato:** se resuelven en la entrada (DTO y controlador), porque no requieren consultar datos guardados.
+- **Reglas de negocio:** se resuelven en el servicio, porque dependen de la información almacenada.
+- **Respuesta al cliente:** un manejador global convierte cada excepción en un código HTTP y un mensaje con la misma estructura.
+
+### 5.2 Resumen de las situaciones
+
+| Situación | Capa | Código HTTP | Mensaje |
+|---|---|---|---|
+| **A.** Registro sin número de guía | Controlador y DTO | `400 Bad Request` | El número de guía es obligatorio |
+| **B.** Eliminación de una novedad solucionada | Servicio | `409 Conflict` | No se puede eliminar una novedad que ya está solucionada |
+| **C.** Actualización de una novedad inexistente | Servicio | `404 Not Found` | No existe una novedad con id {id} |
+| **D.** Registro con el estado "Cancelada" | Entrada JSON y enum | `400 Bad Request` | Estado no válido. Valores permitidos: PENDIENTE, EN_REVISION, SOLUCIONADA |
+
+### 5.3 Situación A: registro sin número de guía
+
+1. **Capa.** Controlador, mediante el DTO. Es un dato faltante que se detecta sin consultar la base de datos.
+2. **Implementación.** El campo se marca como obligatorio y el controlador activa la validación con `@Valid`. `@NotBlank` rechaza valores nulos, vacíos o con solo espacios.
+
+   ```java
+   @NotBlank(message = "El número de guía es obligatorio") String numeroGuia
+   ```
+
+3. **Código HTTP.** `400 Bad Request`, porque la solicitud está incompleta.
+4. **Mensaje.**
+
+   ```json
+   { "error": "El número de guía es obligatorio" }
+   ```
+
+### 5.4 Situación B: eliminación de una novedad solucionada
+
+1. **Capa.** Servicio. La decisión depende del estado guardado.
+2. **Implementación.** Se consulta la novedad, se revisa su estado y se lanza una excepción propia si ya está solucionada.
+
+   ```java
+   if (novedad.getEstado() == EstadoNovedad.SOLUCIONADA) {
+       throw new ReglaNegocioException("No se puede eliminar una novedad que ya está solucionada");
+   }
+   ```
+
+3. **Código HTTP.** `409 Conflict`, porque la solicitud es correcta pero entra en conflicto con el estado actual del recurso.
+4. **Mensaje.**
+
+   ```json
+   { "error": "No se puede eliminar una novedad que ya está solucionada" }
+   ```
+
+### 5.5 Situación C: actualización de una novedad inexistente
+
+1. **Capa.** Servicio, que consulta al repositorio antes de modificar.
+2. **Implementación.** Si la búsqueda no encuentra resultados, se lanza una excepción y no se realiza ningún cambio.
+
+   ```java
+   return repositorio.findById(id)
+           .orElseThrow(() -> new NovedadNoEncontradaException(id));
+   ```
+
+3. **Código HTTP.** `404 Not Found`, porque el recurso solicitado no existe.
+4. **Mensaje.**
+
+   ```json
+   { "error": "No existe una novedad con id 6f1c2a9e-3b7d-4c5a-9e2f-1a8b7c6d5e40" }
+   ```
+
+### 5.6 Situación D: registro con el estado "Cancelada"
+
+1. **Capa.** Entrada de datos, durante la conversión del JSON. La solicitud no llega al servicio.
+2. **Implementación.** El DTO declara `estado` como un campo opcional de tipo `EstadoNovedad`. Como "Cancelada" no pertenece al enum, la conversión falla y el manejador global captura el error. Si el DTO no tuviera ese campo, Spring Boot ignoraría el dato y registraría la novedad sin advertir el error. Cuando el estado recibido sí es válido, la novedad se guarda igualmente como `PENDIENTE`.
+
+   ```java
+   @ExceptionHandler(HttpMessageNotReadableException.class)
+   ```
+
+3. **Código HTTP.** `400 Bad Request`, porque el valor enviado no es aceptado por la API.
+4. **Mensaje.**
+
+   ```json
+   { "error": "Estado no válido. Valores permitidos: PENDIENTE, EN_REVISION, SOLUCIONADA" }
+   ```
+
+---
+
+## 6. Trazabilidad con el enunciado
+
+### 6.1 Requerimientos funcionales
+
+| Requerimiento | Endpoint | Método del servicio |
+|---|---|---|
+| Registrar una novedad asociada a un envío | `POST /api/novedades` | `registrar` |
+| Consultar todas las novedades | `GET /api/novedades` | `listarTodas` |
+| Consultar una novedad por identificador | `GET /api/novedades/{id}` | `buscarPorId` |
+| Consultar las novedades según su estado | `GET /api/novedades?estado=` | `listarPorEstado` |
+| Actualizar el estado de una novedad | `PATCH /api/novedades/{id}/estado` | `cambiarEstado` |
+| Eliminar una novedad registrada por error | `DELETE /api/novedades/{id}` | `eliminar` |
+
+### 6.2 Reglas de negocio
+
+| Regla | Dónde se garantiza |
+|---|---|
+| No registrar sin número de guía | `@NotBlank` en `NovedadRequest` y `nullable = false` en la entidad |
+| Descripción obligatoria | `@NotBlank` en `NovedadRequest` y `nullable = false` en la entidad |
+| Estado inicial pendiente | `@PrePersist` en `Novedad` |
+| No eliminar novedades solucionadas | `NovedadService.eliminar` |
+| No actualizar novedades inexistentes | `NovedadService.buscarPorId`, usado por `cambiarEstado` |
+| Aceptar solo los estados definidos | Enum `EstadoNovedad` |
+
+---
+
+## 7. Anexo: código de la solución
+
+Por brevedad se omiten las declaraciones `package` e `import`. El enum y la entidad se encuentran en la [sección 3](#3-modelado-de-la-información).
+
+### 7.1 DTO
+
+```java
+public record NovedadRequest(
+        @NotBlank(message = "El número de guía es obligatorio") String numeroGuia,
+        @NotBlank(message = "El nombre del transportador es obligatorio") String nombreTransportador,
+        @NotBlank(message = "El municipio es obligatorio") String municipio,
+        @NotBlank(message = "La descripción de la novedad es obligatoria") String descripcion,
+        EstadoNovedad estado) { // Opcional: permite rechazar estados no definidos
+}
+```
+
+```java
+public record CambioEstadoRequest(
+        @NotNull(message = "El estado es obligatorio") EstadoNovedad estado) {
+}
+```
+
+### 7.2 Controlador
 
 ```java
 @RestController
@@ -253,7 +511,7 @@ public class NovedadController {
 
     private final NovedadService servicio;
 
-    public NovedadController(NovedadService servicio) { // inyección por constructor
+    public NovedadController(NovedadService servicio) {
         this.servicio = servicio;
     }
 
@@ -268,7 +526,7 @@ public class NovedadController {
     }
 
     @GetMapping("/{id}")
-    public Novedad buscar(@PathVariable UUID id) {
+    public Novedad buscarPorId(@PathVariable UUID id) {
         return servicio.buscarPorId(id);
     }
 
@@ -285,141 +543,8 @@ public class NovedadController {
 }
 ```
 
-### 2. ¿Qué información debe enviar el cliente para registrar una novedad?
-Solo lo que el transportador conoce:
-- `numeroGuia` (**obligatorio**)
-- `nombreTransportador`
-- `municipio`
-- `descripcion` (**obligatoria**)
+### 7.3 Servicio
 
-El cliente **no necesita** enviar el `id`, la `fechaRegistro` ni el `estado`: los asigna el sistema. El estado siempre empieza en `PENDIENTE`, por regla de negocio.
-
-### 3. Ejemplo del JSON para registrar una novedad
-```http
-POST /api/novedades
-Content-Type: application/json
-```
-```json
-{
-  "numeroGuia": "0091234567",
-  "nombreTransportador": "Carlos Restrepo",
-  "municipio": "Envigado",
-  "descripcion": "Destinatario ausente. Se tocó tres veces y nadie respondió; el vecino indica que llega después de las 6 p. m."
-}
-```
-Respuesta `201 Created`:
-```json
-{
-  "id": "6f1c2a9e-3b7d-4c5a-9e2f-1a8b7c6d5e40",
-  "numeroGuia": "0091234567",
-  "nombreTransportador": "Carlos Restrepo",
-  "municipio": "Envigado",
-  "descripcion": "Destinatario ausente. Se tocó tres veces y nadie respondió; el vecino indica que llega después de las 6 p. m.",
-  "fechaRegistro": "2026-12-01T10:42:15",
-  "estado": "PENDIENTE"
-}
-```
-
----
-
-## Pregunta 5. Lógica de negocio y manejo de errores (1.0)
-
-**Criterio general:** las validaciones de **formato** de los datos (campos vacíos, valores de un tipo inválido) se hacen en la **entrada**, es decir en el controlador con `@Valid` y el DTO. Las **reglas de negocio** (que dependen de los datos guardados) se hacen en el **servicio**. Un **manejador global** (`@RestControllerAdvice`) convierte cada error en una respuesta HTTP uniforme.
-
-### Resumen
-
-| Situación | Capa | Cómo se implementa | Código HTTP | Mensaje al cliente |
-|---|---|---|---|---|
-| **A.** Registrar sin número de guía | Controlador (DTO + `@Valid`), con respaldo en la entidad (`nullable = false`) | `@NotBlank` en `numeroGuia` | **400 Bad Request** | "El número de guía es obligatorio" |
-| **B.** Eliminar una novedad solucionada | Servicio | `if (estado == SOLUCIONADA) throw new ReglaNegocioException(...)` | **409 Conflict** | "No se puede eliminar una novedad que ya está solucionada" |
-| **C.** Actualizar una novedad que no existe | Servicio | `findById(id).orElseThrow(() -> new NovedadNoEncontradaException(id))` | **404 Not Found** | "No existe una novedad con id ..." |
-| **D.** Estado "Cancelada" | Controlador (conversión del JSON al enum) | El campo es de tipo `EstadoNovedad`; Jackson falla con un valor inválido y el manejador lo captura | **400 Bad Request** | "Estado no válido. Valores permitidos: PENDIENTE, EN_REVISION, SOLUCIONADA" |
-
-### Situación A: registrar sin número de guía
-1. **Capa:** en la entrada (DTO + controlador). Es un dato que falta, así que debe rechazarse antes de llegar a la lógica de negocio. La base de datos tiene `nullable = false` como última barrera.
-2. **Implementación:**
-```java
-public record NovedadRequest(
-        @NotBlank(message = "El número de guía es obligatorio") String numeroGuia,
-        @NotBlank(message = "El nombre del transportador es obligatorio") String nombreTransportador,
-        @NotBlank(message = "El municipio es obligatorio") String municipio,
-        @NotBlank(message = "La descripción de la novedad es obligatoria") String descripcion,
-        EstadoNovedad estado) { // opcional: solo sirve para rechazar valores fuera del enum (situación D)
-}
-// En el controlador:  registrar(@Valid @RequestBody NovedadRequest datos)
-```
-3. **Código HTTP:** `400 Bad Request`, porque el cliente envió datos incompletos.
-4. **Mensaje:** `{ "error": "El número de guía es obligatorio" }`
-
-### Situación B: eliminar una novedad solucionada
-1. **Capa:** **servicio**. Es una regla de negocio y depende del estado guardado en la base de datos.
-2. **Implementación:**
-```java
-public void eliminar(UUID id) {
-    Novedad novedad = repositorio.findById(id)
-            .orElseThrow(() -> new NovedadNoEncontradaException(id));
-    if (novedad.getEstado() == EstadoNovedad.SOLUCIONADA) {
-        throw new ReglaNegocioException("No se puede eliminar una novedad que ya está solucionada");
-    }
-    repositorio.delete(novedad);
-}
-```
-3. **Código HTTP:** `409 Conflict`. La petición está bien escrita, pero choca con el estado actual del recurso. (`422 Unprocessable Entity` también es aceptable.)
-4. **Mensaje:** `{ "error": "No se puede eliminar una novedad que ya está solucionada" }`
-
-### Situación C: actualizar una novedad que no existe
-1. **Capa:** **servicio**. Solo él consulta el repositorio para saber si la novedad existe.
-2. **Implementación:**
-```java
-public Novedad cambiarEstado(UUID id, EstadoNovedad nuevoEstado) {
-    Novedad novedad = repositorio.findById(id)
-            .orElseThrow(() -> new NovedadNoEncontradaException(id));
-    novedad.setEstado(nuevoEstado);
-    return repositorio.save(novedad);
-}
-```
-3. **Código HTTP:** `404 Not Found`.
-4. **Mensaje:** `{ "error": "No existe una novedad con id 6f1c2a9e-..." }`
-
-### Situación D: registrar con estado "Cancelada"
-1. **Capa:** en la **entrada**. El estado es de tipo `EstadoNovedad`, así que un valor que no está en el enum ni siquiera se puede convertir y nunca llega al servicio. Para que esto funcione al **registrar**, el DTO `NovedadRequest` debe tener el campo opcional `estado`: si no lo tuviera, Spring Boot ignoraría ese dato del JSON y respondería 201. Si el estado enviado es válido, el servicio igual guarda la novedad como `PENDIENTE`.
-2. **Implementación:** el `enum` limita los valores posibles. Cuando "Cancelada" no se puede convertir, Spring lanza `HttpMessageNotReadableException` (en el cuerpo JSON) o `MethodArgumentTypeMismatchException` (en `?estado=`), y el manejador global la captura.
-3. **Código HTTP:** `400 Bad Request`.
-4. **Mensaje:** `{ "error": "Estado no válido. Valores permitidos: PENDIENTE, EN_REVISION, SOLUCIONADA" }`
-
-### Código que une las 4 situaciones
-
-**DTO para cambiar el estado**
-```java
-public record CambioEstadoRequest(
-        @NotNull(message = "El estado es obligatorio") EstadoNovedad estado) {
-}
-```
-
-**Repositorio**
-```java
-public interface NovedadRepository extends JpaRepository<Novedad, UUID> {
-    List<Novedad> findByEstado(EstadoNovedad estado);
-}
-```
-
-**Excepciones propias**
-```java
-public class NovedadNoEncontradaException extends RuntimeException {
-    public NovedadNoEncontradaException(UUID id) {
-        super("No existe una novedad con id " + id);
-    }
-}
-```
-```java
-public class ReglaNegocioException extends RuntimeException {
-    public ReglaNegocioException(String mensaje) {
-        super(mensaje);
-    }
-}
-```
-
-**Servicio completo**
 ```java
 @Service
 public class NovedadService {
@@ -436,7 +561,6 @@ public class NovedadService {
         novedad.setNombreTransportador(datos.nombreTransportador());
         novedad.setMunicipio(datos.municipio());
         novedad.setDescripcion(datos.descripcion());
-        // El estado no se copia: @PrePersist siempre pone PENDIENTE
         return repositorio.save(novedad);
     }
 
@@ -469,7 +593,35 @@ public class NovedadService {
 }
 ```
 
-**Manejador global de errores**
+### 7.4 Repositorio
+
+```java
+public interface NovedadRepository extends JpaRepository<Novedad, UUID> {
+
+    List<Novedad> findByEstado(EstadoNovedad estado);
+}
+```
+
+### 7.5 Excepciones y manejador de errores
+
+```java
+public class NovedadNoEncontradaException extends RuntimeException {
+
+    public NovedadNoEncontradaException(UUID id) {
+        super("No existe una novedad con id " + id);
+    }
+}
+```
+
+```java
+public class ReglaNegocioException extends RuntimeException {
+
+    public ReglaNegocioException(String mensaje) {
+        super(mensaje);
+    }
+}
+```
+
 ```java
 @RestControllerAdvice
 public class ManejadorErrores {
@@ -477,25 +629,25 @@ public class ManejadorErrores {
     private static final String ESTADO_NO_VALIDO =
             "Estado no válido. Valores permitidos: PENDIENTE, EN_REVISION, SOLUCIONADA";
 
-    // A: campos obligatorios vacíos
+    /** Situación A: campos obligatorios sin diligenciar. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, String>> datosInvalidos(MethodArgumentNotValidException e) {
         return error(HttpStatus.BAD_REQUEST, e.getBindingResult().getFieldErrors().get(0).getDefaultMessage());
     }
 
-    // B: regla de negocio incumplida
+    /** Situación B: regla de negocio incumplida. */
     @ExceptionHandler(ReglaNegocioException.class)
-    public ResponseEntity<Map<String, String>> reglaNegocio(ReglaNegocioException e) {
+    public ResponseEntity<Map<String, String>> reglaIncumplida(ReglaNegocioException e) {
         return error(HttpStatus.CONFLICT, e.getMessage());
     }
 
-    // C: la novedad no existe
+    /** Situación C: la novedad no existe. */
     @ExceptionHandler(NovedadNoEncontradaException.class)
     public ResponseEntity<Map<String, String>> noEncontrada(NovedadNoEncontradaException e) {
         return error(HttpStatus.NOT_FOUND, e.getMessage());
     }
 
-    // D: estado fuera del enum dentro del JSON
+    /** Situación D: estado no definido dentro del JSON. */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, String>> jsonInvalido(HttpMessageNotReadableException e) {
         boolean esEstado = e.getCause() instanceof InvalidFormatException causa
@@ -503,7 +655,7 @@ public class ManejadorErrores {
         return error(HttpStatus.BAD_REQUEST, esEstado ? ESTADO_NO_VALIDO : "El cuerpo de la petición no es válido");
     }
 
-    // D: estado fuera del enum en la URL (?estado=...), o un id que no es UUID
+    /** Estado no definido en el filtro, o identificador con formato incorrecto. */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Map<String, String>> parametroInvalido(MethodArgumentTypeMismatchException e) {
         boolean esEstado = e.getRequiredType() == EstadoNovedad.class;
@@ -515,5 +667,3 @@ public class ManejadorErrores {
     }
 }
 ```
-
-**Ventaja de este diseño:** los controladores quedan limpios, sin `try/catch`, todos los errores tienen el mismo formato JSON y cada regla vive en un solo lugar.
